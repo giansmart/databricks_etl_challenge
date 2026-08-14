@@ -1,0 +1,58 @@
+# Databricks Asset Bundle.
+# Workspace host is intentionally not set here — provide it via the DATABRICKS_HOST env
+# var or a CLI profile (`databricks configure --profile dev`) at deploy time, so no
+# workspace URL ever needs to live in this (version-controlled) file.
+#   DATABRICKS_HOST=https://<your-workspace>.azuredatabricks.net databricks bundle deploy -t dev
+#   databricks bundle run etl_pipeline -t dev
+bundle:
+  name: databricks_etl_challenge
+
+targets:
+  dev:
+    mode: development
+    default: true
+
+resources:
+  jobs:
+    etl_pipeline:
+      name: hiring_data_etl_pipeline
+      tasks:
+        - task_key: departments_pipeline
+          notebook_task:
+            notebook_path: ./notebooks/01_departments_pipeline.ipynb
+          job_cluster_key: etl_cluster
+
+        - task_key: jobs_pipeline
+          notebook_task:
+            notebook_path: ./notebooks/01_jobs_pipeline.ipynb
+          job_cluster_key: etl_cluster
+
+        - task_key: hired_employees_pipeline
+          depends_on:
+            - task_key: departments_pipeline
+            - task_key: jobs_pipeline
+          notebook_task:
+            notebook_path: ./notebooks/02_hired_employees_pipeline.ipynb
+          job_cluster_key: etl_cluster
+
+        - task_key: gold_aggregates
+          depends_on:
+            - task_key: hired_employees_pipeline
+          notebook_task:
+            notebook_path: ./notebooks/03_gold_aggregates.ipynb
+          job_cluster_key: etl_cluster
+
+        - task_key: validation_reconciliation
+          depends_on:
+            - task_key: gold_aggregates
+          notebook_task:
+            notebook_path: ./notebooks/04_validation_reconciliation.ipynb
+          job_cluster_key: etl_cluster
+
+      job_clusters:
+        - job_cluster_key: etl_cluster
+          new_cluster:
+            spark_version: 15.4.x-scala2.12
+            # Azure instance type — adjust to what's available in your workspace/region.
+            node_type_id: Standard_DS3_v2
+            num_workers: 1

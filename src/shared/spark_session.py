@@ -1,9 +1,18 @@
 # getOrCreate() returns Databricks' already-active session when one exists (these Delta
 # configs are then no-ops there); it only builds a new local session when none exists yet.
+import os
+import sys
+
 from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 
 from src.shared import config
+
+# Pin worker Python to the driver's interpreter — otherwise PATH ambiguity (e.g. a global
+# `python3` shadowing the venv) can launch workers on a different Python minor version,
+# which Spark refuses to run (PYTHON_VERSION_MISMATCH).
+os.environ["PYSPARK_PYTHON"] = sys.executable
+os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
 
 
 def get_spark(app_name: str) -> SparkSession:

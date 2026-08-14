@@ -17,7 +17,9 @@ databricks_etl_challenge/
 ├── azure-pipelines.yml
 ├── databricks.yml                # Databricks Asset Bundle definition (job)
 ├── requirements.txt              # deps for local dev / CI (lint + tests)
+├── pytest.ini                    # pythonpath = . so `from src...` resolves under pytest
 ├── run_local.sh                  # runs all notebooks locally, in dependency order
+├── test.sh                       # runs pytest via the venv's explicit interpreter path
 │
 ├── data/                         # challenge input (landing CSVs + API JSONs), versioned
 │
@@ -50,10 +52,11 @@ databricks_etl_challenge/
 │   ├── gold_departments_above_average.sql
 │   └── validation_reconciliation.sql
 │
-└── tests/
-    ├── departments/
-    ├── jobs/
-    └── hired_employees/
+└── tests/                        # pure DataFrame-in/DataFrame-out tests for silver.transform();
+    ├── conftest.py                # no Delta/Hive needed, so no metastore-lock headaches here
+    ├── departments/test_silver.py
+    ├── jobs/test_silver.py
+    └── hired_employees/test_silver.py
 ```
 
 **Why split `src/` and `notebooks/`:** logic lives in plain, importable Python functions
@@ -96,8 +99,8 @@ This structure is being built incrementally, one piece at a time — not scaffol
 - [x] Gold aggregates
 - [ ] Validation / reconciliation queries (built, not yet run/verified)
 - [ ] Delta audit queries (built, not yet run/verified)
-- [ ] Unit tests (`tests/`)
-- [ ] Databricks Asset Bundle job (`databricks.yml`)
+- [x] Unit tests
+- [x] Databricks Asset Bundle job (`databricks.yml`) — not deploy-tested (no workspace access from here)
 - [ ] CI/CD (`azure-pipelines.yml`)
 - [ ] `AI_USAGE.md`
 - [ ] README narrative sections the challenge asks for (how to run, design decisions,
