@@ -27,11 +27,11 @@ databricks_etl_challenge/
 │   └── silver.py                 # validation, dedup, rejection rules
 │
 ├── notebooks/
-│   ├── 01_bronze_ingest.py       # thin wrapper calling src/bronze.py
-│   ├── 02_silver_transform.py    # thin wrapper calling src/silver.py
-│   ├── 03_gold_aggregates.py     # runs sql/ against silver tables
-│   ├── 04_validation_reconciliation.py
-│   └── 05_delta_audit.py         # DESCRIBE HISTORY, time travel
+│   ├── 01_bronze_ingest.ipynb       # thin wrapper calling src/bronze.py
+│   ├── 02_silver_transform.ipynb    # thin wrapper calling src/silver.py
+│   ├── 03_gold_aggregates.ipynb     # runs sql/ against silver tables
+│   ├── 04_validation_reconciliation.ipynb
+│   └── 05_delta_audit.ipynb         # DESCRIBE HISTORY, time travel
 │
 ├── sql/
 │   ├── gold_hires_by_department_job_quarter.sql
