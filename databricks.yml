@@ -1,0 +1,39 @@
+bundle:
+  name: databricks_etl_challenge
+
+targets:
+  dev:
+    mode: development
+    default: true
+
+resources:
+  jobs:
+    etl_pipeline:
+      name: hiring_data_etl_pipeline
+      tasks:
+        - task_key: departments_pipeline
+          notebook_task:
+            notebook_path: ./notebooks/01_departments_pipeline.ipynb
+
+        - task_key: jobs_pipeline
+          notebook_task:
+            notebook_path: ./notebooks/01_jobs_pipeline.ipynb
+
+        - task_key: hired_employees_pipeline
+          depends_on:
+            - task_key: departments_pipeline
+            - task_key: jobs_pipeline
+          notebook_task:
+            notebook_path: ./notebooks/02_hired_employees_pipeline.ipynb
+
+        - task_key: gold_aggregates
+          depends_on:
+            - task_key: hired_employees_pipeline
+          notebook_task:
+            notebook_path: ./notebooks/03_gold_aggregates.ipynb
+
+        - task_key: validation_reconciliation
+          depends_on:
+            - task_key: gold_aggregates
+          notebook_task:
+            notebook_path: ./notebooks/04_validation_reconciliation.ipynb

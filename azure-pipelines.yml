@@ -1,0 +1,33 @@
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - task: UsePythonVersion@0
+    inputs:
+      versionSpec: '3.11'
+
+  - script: pip install -r requirements.txt
+    displayName: Install dependencies
+
+  - script: ruff check .
+    displayName: Lint
+
+  - script: pytest -v
+    displayName: Run unit tests
+
+  - script: echo "databricks bundle deploy -t dev"
+    displayName: Deploy to Databricks (placeholder)
+    env:
+      DATABRICKS_HOST: $(DATABRICKS_HOST)
+      DATABRICKS_CLIENT_ID: $(DATABRICKS_CLIENT_ID)
+      DATABRICKS_CLIENT_SECRET: $(DATABRICKS_CLIENT_SECRET)
