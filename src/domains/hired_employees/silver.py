@@ -1,7 +1,27 @@
-from pyspark.sql import DataFrame
+from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
-from src.shared.common import rank_by_recency, to_rejected
+from src.shared.common import to_rejected, validate_duplicates
+
+
+def _validate_required_fields() -> list[Column]:
+    return [
+        F.when(F.col("id").isNull(), F.lit("id is null")),
+        F.when(F.col("name").isNull() | (F.trim(F.col("name")) == ""), F.lit("name is null/empty")),
+    ]
+
+
+def _validate_datetime() -> list[Column]:
+    return [F.when(F.to_timestamp("datetime").isNull(), F.lit("datetime is not a valid ISO timestamp"))]
+
+
+def _validate_foreign_keys() -> list[Column]:
+    return [
+        F.when(F.col("department_id").isNull(), F.lit("department_id is null"))
+         .when(F.col("_dept_id").isNull(), F.lit("department_id not found in silver.departments")),
+        F.when(F.col("job_id").isNull(), F.lit("job_id is null"))
+         .when(F.col("_job_id").isNull(), F.lit("job_id not found in silver.jobs")),
+    ]
 
 
 def transform(
@@ -16,20 +36,16 @@ def transform(
 
     reasons = F.concat_ws(
         ", ",
-        F.when(F.col("id").isNull(), F.lit("id is null")),
-        F.when(F.col("name").isNull() | (F.trim(F.col("name")) == ""), F.lit("name is null/empty")),
-        F.when(F.to_timestamp("datetime").isNull(), F.lit("datetime is not a valid ISO timestamp")),
-        F.when(F.col("department_id").isNull(), F.lit("department_id is null"))
-         .when(F.col("_dept_id").isNull(), F.lit("department_id not found in silver.departments")),
-        F.when(F.col("job_id").isNull(), F.lit("job_id is null"))
-         .when(F.col("_job_id").isNull(), F.lit("job_id not found in silver.jobs")),
+        *_validate_required_fields(),
+        *_validate_datetime(),
+        *_validate_foreign_keys(),
     )
     flagged = checked.withColumn("_reason", reasons).drop("_dept_id", "_job_id")
     invalid = flagged.filter(F.col("_reason") != "")
     valid_individual = flagged.filter(F.col("_reason") == "").drop("_reason")
 
-    ranked = rank_by_recency(valid_individual)
-    valid = ranked.filter(F.col("_rn") == 1).select(
+    valid_ranked, duplicates = validate_duplicates(valid_individual)
+    valid = valid_ranked.select(
         "id",
         "name",
         F.to_timestamp("datetime").alias("datetime"),
@@ -39,9 +55,7 @@ def transform(
         "batch_id",
         "ingestion_timestamp",
     )
-    duplicates = ranked.filter(F.col("_rn") > 1) \
-        .withColumn("_reason", F.lit("duplicate id, superseded by a more recent record"))
 
     rejected = to_rejected(invalid, "silver.hired_employees") \
-        .unionByName(to_rejected(duplicates.drop("_rn", "_source_file_date"), "silver.hired_employees"))
+        .unionByName(to_rejected(duplicates, "silver.hired_employees"))
     return valid, rejected

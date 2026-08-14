@@ -33,6 +33,45 @@ DATABRICKS_HOST=https://<your-workspace>.azuredatabricks.net databricks bundle d
 databricks bundle run etl_pipeline -t dev
 ```
 
+## Architecture
+
+```mermaid
+flowchart TB
+    LD[landing/departments] --> BD[bronze.departments_raw]
+    LJ[landing/jobs] --> BJ[bronze.jobs_raw]
+    LH[landing/hired_employees + api] --> BH[bronze.hired_employees_raw]
+
+    subgraph P1["01_departments_pipeline"]
+        BD --> SD[silver.departments]
+    end
+
+    subgraph P2["01_jobs_pipeline"]
+        BJ --> SJ[silver.jobs]
+    end
+
+    subgraph P3["02_hired_employees_pipeline"]
+        BH --> SH[silver.hired_employees]
+    end
+
+    SD --> SH
+    SJ --> SH
+
+    SD --> RR[(silver.rejected_records)]
+    SJ --> RR
+    SH --> RR
+
+    subgraph P4["03_gold_aggregates"]
+        GA[gold.hires_by_department_job_quarter_2021]
+        GB[gold.departments_above_average_hiring_2021]
+    end
+
+    SD --> P4
+    SJ --> P4
+    SH --> P4
+
+    P4 --> P5["04_validation_reconciliation"]
+```
+
 ## Project structure
 
 ```text
@@ -88,47 +127,33 @@ databricks_etl_challenge/
 
 ## Design decisions
 
-**Why split `src/` and `notebooks/`:** logic lives in plain, importable Python functions
-so it can be unit-tested with `pytest` without a cluster; notebooks stay thin orchestration
-layers that run as-is in Databricks.
+**`src/` vs `notebooks/`:** logic lives in importable functions so it's unit-testable
+without a cluster; notebooks stay thin orchestration layers.
 
-**Why `src/domains/<domain>/` instead of `src/bronze.py` + `src/silver.py`:** each domain
-(departments, jobs, hired_employees) is a self-contained bronze→silver pipeline, matching
-how these are usually deployed in production: independent pipelines per domain, not one
-process/module ingesting every entity together. `src/shared/` holds what's genuinely
-cross-domain: config, the local/Databricks Spark session, and the handful of helpers
-identical across all three domains (technical metadata columns, the dedup tie-breaker,
-and `rejected_records` I/O).
+**`src/domains/<domain>/` instead of `src/bronze.py` + `src/silver.py`:** each domain is a
+self-contained bronze→silver pipeline, matching how these are usually separated in
+production. `src/shared/` holds only what's genuinely cross-domain.
 
-**Why one notebook per domain (not per layer):** mirrors the `src/domains/` split.
-`hired_employees` depends on `departments`/`jobs` already having a Silver table (FK
-validation), so it must run after them. `silver.rejected_records` is shared across
-domains, so each pipeline writes only its own slice via `write_rejected()`
-(Delta `replaceWhere`), instead of overwriting the whole table.
+**One notebook per domain, not per layer:** mirrors the `src/domains/` split.
+`hired_employees` runs after `departments`/`jobs` (FK validation). `rejected_records` is
+shared, so each pipeline writes only its own slice via `write_rejected()`
+(Delta `replaceWhere`).
 
-**Local dev caveat:** each local notebook kernel is its own JVM with its own embedded
-metastore; running two kernels at once causes metastore lock conflicts. This doesn't apply
-in Databricks, where the catalog is a real always-on service shared across
-notebooks/clusters. Locally, `./run_local.sh` avoids this entirely: it executes each
-notebook as its own `nbconvert` process, in dependency order, one at a time, with outputs
-saved back into the notebook (`--inplace`). Running notebooks interactively one by one also
-works, just fully restart (not just idle) each kernel before starting the next one.
+**Local dev caveat:** local notebook kernels are separate JVMs with separate embedded
+metastores; two running at once causes lock conflicts (not an issue in Databricks).
+`./run_local.sh` avoids this by running one notebook process at a time.
 
-**Why `data/` is versioned but `output/`/`lakehouse/` are not:** `data/` is the challenge's
-source input, needed for anyone to clone the repo and run the pipeline end to end. Generated
-Bronze/Silver/Gold output is reproducible, so it's gitignored instead.
+**`data/` versioned, `output/`/`lakehouse/` not:** `data/` is the source input needed to
+run the pipeline end to end; generated output is reproducible, so it's gitignored.
 
-**Why `databricks.yml` has no cluster spec or workspace host:** tasks with no cluster
-attached run on serverless compute, so there's no instance type or Spark version to keep in
-sync with the local environment. The workspace host isn't set in the file either: it's
-provided via `DATABRICKS_HOST` or a CLI profile at deploy time, so no workspace URL ends up
-committed to the repo.
+**`databricks.yml` has no cluster spec or workspace host:** no cluster attached means the
+tasks run on serverless compute. The host comes from `DATABRICKS_HOST` or a CLI profile at
+deploy time instead of being committed.
 
-**CI/CD deploy step:** `azure-pipelines.yml`'s deploy step is a placeholder (an `echo`, not
-a real `bundle deploy`), but it references `$(DATABRICKS_HOST)`, `$(DATABRICKS_CLIENT_ID)`
-and `$(DATABRICKS_CLIENT_SECRET)` to show how it would authenticate for real: as secret
-pipeline variables configured in Azure DevOps (Pipelines → Library), never committed to the
-repo.
+**CI/CD deploy step:** `azure-pipelines.yml`'s deploy step is a placeholder (`echo`, not a
+real `bundle deploy`), but it references the secret pipeline variables
+(`$(DATABRICKS_HOST)`, `$(DATABRICKS_CLIENT_ID)`, `$(DATABRICKS_CLIENT_SECRET)`) it would
+need for real auth, configured in Azure DevOps and never committed.
 
 ## Assumptions
 
@@ -207,6 +232,20 @@ This should work on a recent Databricks Runtime, but it hasn't been deploy-teste
 here, since this environment has no Databricks workspace access. The more production-shaped
 approach, and the next step, is to upload `data/` to a Unity Catalog Volume and read from
 there instead. See "What I would improve before production."
+
+## Status
+
+- [x] Schemas + Bronze ingestion
+- [x] Silver transformation, validation, rejected records
+- [x] Idempotent load strategy
+- [x] Gold aggregates
+- [ ] Validation / reconciliation queries (built, not yet run/verified)
+- [ ] Delta audit queries (built, not yet run/verified)
+- [x] Unit tests
+- [x] Databricks Asset Bundle job (`databricks.yml`); not deploy-tested (no workspace access from here)
+- [x] CI/CD (`azure-pipelines.yml`); lint + tests verified locally, pipeline itself not run in Azure DevOps
+- [x] `AI_USAGE.md`
+- [x] README narrative sections
 
 ## What I would improve before production
 

@@ -1,7 +1,7 @@
 #!/bin/bash
-# Runs the full pipeline locally, in dependency order, one notebook process at a time
-# (avoids the embedded Derby metastore's single-writer lock — see README).
 set -e
+export PYSPARK_PYTHON="$(pwd)/.venv/bin/python"
+export PYSPARK_DRIVER_PYTHON="$(pwd)/.venv/bin/python"
 
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_departments_pipeline.ipynb
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_jobs_pipeline.ipynb

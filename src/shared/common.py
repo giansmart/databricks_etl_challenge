@@ -21,7 +21,7 @@ def with_technical_metadata(df: DataFrame, source_system: str, batch_id: str) ->
         .withColumn("batch_id", F.lit(batch_id))
 
 
-def rank_by_recency(df: DataFrame) -> DataFrame:
+def _rank_by_recency(df: DataFrame) -> DataFrame:
     # Tie-breaker for duplicate ids: prefer the row from the latest source file
     # (date parsed out of the landing filename, e.g. hired_employees_2021_01_02.csv),
     # falling back to ingestion_timestamp when no date can be parsed (e.g. API pages).
@@ -34,6 +34,15 @@ def rank_by_recency(df: DataFrame) -> DataFrame:
         F.col("ingestion_timestamp").desc(),
     )
     return dated.withColumn("_rn", F.row_number().over(window))
+
+
+def validate_duplicates(df: DataFrame) -> tuple[DataFrame, DataFrame]:
+    ranked = _rank_by_recency(df)
+    valid = ranked.filter(F.col("_rn") == 1).drop("_rn", "_source_file_date")
+    duplicates = ranked.filter(F.col("_rn") > 1) \
+        .withColumn("_reason", F.lit("duplicate id, superseded by a more recent record")) \
+        .drop("_rn", "_source_file_date")
+    return valid, duplicates
 
 
 def to_rejected(df: DataFrame, table_name: str) -> DataFrame:
