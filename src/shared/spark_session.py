@@ -19,4 +19,7 @@ def get_spark(app_name: str) -> SparkSession:
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension") \
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog") \
         .enableHiveSupport()
-    return configure_spark_with_delta_pip(builder).getOrCreate()
+    spark = configure_spark_with_delta_pip(builder).getOrCreate()
+    # Hive/Derby WARN spam otherwise bloats notebook outputs (hit multi-MB files locally).
+    spark.sparkContext.setLogLevel("ERROR")
+    return spark

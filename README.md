@@ -17,6 +17,7 @@ databricks_etl_challenge/
 ├── azure-pipelines.yml
 ├── databricks.yml                # Databricks Asset Bundle definition (job)
 ├── requirements.txt              # deps for local dev / CI (lint + tests)
+├── run_local.sh                  # runs all notebooks locally, in dependency order
 │
 ├── data/                         # challenge input (landing CSVs + API JSONs), versioned
 │
@@ -36,11 +37,13 @@ databricks_etl_challenge/
 │           ├── bronze.py          # schema + ingest_csv()/ingest_api()/ingest()
 │           └── silver.py          # transform() — FK-checks against departments/jobs
 │
-├── notebooks/
-│   ├── departments_pipeline.ipynb     # bronze → silver, self-contained
-│   ├── jobs_pipeline.ipynb            # bronze → silver, self-contained
-│   ├── hired_employees_pipeline.ipynb # bronze → silver; needs the two above to have run
-│   └── gold_pipeline.ipynb            # reads all three silver tables → gold outputs (TODO)
+├── notebooks/                    # numbered by DAG stage: 01s are independent, 02 needs
+│   │                              # both 01s, 03/04 need everything before them
+│   ├── 01_departments_pipeline.ipynb  # bronze → silver, self-contained
+│   ├── 01_jobs_pipeline.ipynb         # bronze → silver, self-contained
+│   ├── 02_hired_employees_pipeline.ipynb # bronze → silver; needs both 01s to have run
+│   ├── 03_gold_aggregates.ipynb       # reads all three silver tables → gold outputs
+│   └── 04_validation_reconciliation.ipynb # counts, reconciliation, dedup check, Delta audit
 │
 ├── sql/
 │   ├── gold_hires_by_department_job_quarter.sql
@@ -72,9 +75,12 @@ domains, so each pipeline writes only its own slice via `write_rejected()`
 (Delta `replaceWhere`), instead of overwriting the whole table.
 
 **Local dev caveat:** each local notebook kernel is its own JVM with its own embedded
-metastore; running two kernels at once causes metastore lock conflicts. Locally, run one
-notebook fully and shut down its kernel before starting the next. This doesn't apply in
-Databricks, where the catalog is a real always-on service shared across notebooks/clusters.
+metastore; running two kernels at once causes metastore lock conflicts. This doesn't apply
+in Databricks, where the catalog is a real always-on service shared across
+notebooks/clusters. Locally, run `./run_local.sh` — it executes each notebook as its own
+`nbconvert` process, in dependency order, one at a time, with outputs saved back into the
+notebook (`--inplace`). Running notebooks interactively one by one also works, just fully
+restart (not just idle) each kernel before starting the next one.
 
 **Why `data/` is versioned but `output/`/`lakehouse/` are not:** `data/` is the challenge's
 source input, needed for anyone to clone the repo and run the pipeline end to end. Generated
@@ -84,14 +90,19 @@ This structure is being built incrementally, one piece at a time — not scaffol
 
 ## Status
 
-- [ ] Schemas + Bronze ingestion
-- [ ] Silver transformation, validation, rejected records
-- [ ] Idempotent load strategy
-- [ ] Gold aggregates
-- [ ] Validation / reconciliation / Delta audit queries
-- [ ] Databricks Asset Bundle job
+- [x] Schemas + Bronze ingestion
+- [x] Silver transformation, validation, rejected records
+- [x] Idempotent load strategy
+- [x] Gold aggregates
+- [ ] Validation / reconciliation queries (built, not yet run/verified)
+- [ ] Delta audit queries (built, not yet run/verified)
+- [ ] Unit tests (`tests/`)
+- [ ] Databricks Asset Bundle job (`databricks.yml`)
 - [ ] CI/CD (`azure-pipelines.yml`)
 - [ ] `AI_USAGE.md`
+- [ ] README narrative sections the challenge asks for (how to run, design decisions,
+      assumptions, data quality rules, load strategy, idempotency, rejected records
+      handling, how this runs in Azure Databricks)
 
 ## What I would improve before production
 
