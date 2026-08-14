@@ -1,0 +1,28 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# PySpark / local Spark runs
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Delta Lake local output (bronze/silver/gold generated locally, not source data)
+output/
+lakehouse/
+
+# Environment / secrets
+.env
+
+# Editor
+.vscode/
+.idea/
