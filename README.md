@@ -21,17 +21,26 @@ databricks_etl_challenge/
 ├── data/                         # challenge input (landing CSVs + API JSONs), versioned
 │
 ├── src/
-│   ├── config.py                 # catalog/schema/table names, paths
-│   ├── schemas.py                # explicit StructTypes (departments, jobs, hired_employees)
-│   ├── bronze.py                 # ingestion + technical metadata
-│   └── silver.py                 # validation, dedup, rejection rules
+│   ├── shared/
+│   │   ├── config.py              # catalog/schema/table names, paths
+│   │   ├── spark_session.py       # get_spark(): works locally and in Databricks
+│   │   └── common.py              # metadata cols, dedup tie-breaker, rejected_records I/O
+│   └── domains/
+│       ├── departments/
+│       │   ├── bronze.py          # schema + ingest()
+│       │   └── silver.py          # transform()
+│       ├── jobs/
+│       │   ├── bronze.py
+│       │   └── silver.py
+│       └── hired_employees/
+│           ├── bronze.py          # schema + ingest_csv()/ingest_api()/ingest()
+│           └── silver.py          # transform() — FK-checks against departments/jobs
 │
 ├── notebooks/
-│   ├── 01_bronze_ingest.ipynb       # thin wrapper calling src/bronze.py
-│   ├── 02_silver_transform.ipynb    # thin wrapper calling src/silver.py
-│   ├── 03_gold_aggregates.ipynb     # runs sql/ against silver tables
-│   ├── 04_validation_reconciliation.ipynb
-│   └── 05_delta_audit.ipynb         # DESCRIBE HISTORY, time travel
+│   ├── departments_pipeline.ipynb     # bronze → silver, self-contained
+│   ├── jobs_pipeline.ipynb            # bronze → silver, self-contained
+│   ├── hired_employees_pipeline.ipynb # bronze → silver; needs the two above to have run
+│   └── gold_pipeline.ipynb            # reads all three silver tables → gold outputs (TODO)
 │
 ├── sql/
 │   ├── gold_hires_by_department_job_quarter.sql
@@ -39,13 +48,33 @@ databricks_etl_challenge/
 │   └── validation_reconciliation.sql
 │
 └── tests/
-    ├── test_bronze.py
-    └── test_silver.py
+    ├── departments/
+    ├── jobs/
+    └── hired_employees/
 ```
 
 **Why split `src/` and `notebooks/`:** logic lives in plain, importable Python functions
 so it can be unit-tested with `pytest` without a cluster; notebooks stay thin orchestration
 layers that run as-is in Databricks.
+
+**Why `src/domains/<domain>/` instead of `src/bronze.py` + `src/silver.py`:** each domain
+(departments, jobs, hired_employees) is a self-contained bronze→silver pipeline, matching
+how these are usually deployed in production — independent pipelines per domain, not one
+process/module ingesting every entity together. `src/shared/` holds what's genuinely
+cross-domain: config, the local/Databricks Spark session, and the handful of helpers
+identical across all three domains (technical metadata columns, the dedup tie-breaker,
+and `rejected_records` I/O).
+
+**Why one notebook per domain (not per layer):** mirrors the `src/domains/` split.
+`hired_employees` depends on `departments`/`jobs` already having a Silver table (FK
+validation), so it must run after them. `silver.rejected_records` is shared across
+domains, so each pipeline writes only its own slice via `write_rejected()`
+(Delta `replaceWhere`), instead of overwriting the whole table.
+
+**Local dev caveat:** each local notebook kernel is its own JVM with its own embedded
+metastore; running two kernels at once causes metastore lock conflicts. Locally, run one
+notebook fully and shut down its kernel before starting the next. This doesn't apply in
+Databricks, where the catalog is a real always-on service shared across notebooks/clusters.
 
 **Why `data/` is versioned but `output/`/`lakehouse/` are not:** `data/` is the challenge's
 source input, needed for anyone to clone the repo and run the pipeline end to end. Generated
@@ -63,3 +92,13 @@ This structure is being built incrementally, one piece at a time — not scaffol
 - [ ] Databricks Asset Bundle job
 - [ ] CI/CD (`azure-pipelines.yml`)
 - [ ] `AI_USAGE.md`
+
+## What I would improve before production
+
+- **Schema governance.** Schemas currently live as `StructType`s next to the ingestion code
+  they serve — fine for one team owning all three domains, but with a dedicated data
+  platform team, schema definitions should be owned/reviewed independently from pipeline
+  code. Delta already enforces schema-on-write by default (Silver/Gold writes fail loudly
+  on a mismatch, not silently), but that's an implicit default, not a documented policy —
+  worth making explicit (e.g. Unity Catalog-managed contracts, enforced schema evolution
+  rules per layer: permissive at Bronze, strict at Silver/Gold).
